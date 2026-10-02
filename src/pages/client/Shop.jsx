@@ -5,6 +5,7 @@ import { useCart } from '../../context/CartContext';
 import { useDataCache } from '../../context/DataCacheContext';
 import { useSettings } from '../../context/SettingsContext';
 import { usePromo } from '../../hooks/usePromo';
+import ResponsiveImage from '../../components/ui/ResponsiveImage';
 import { ShoppingCart, Check, MessageSquare, SlidersHorizontal, X, ChevronDown, ChevronUp, Zap, ChevronLeft, ChevronRight } from 'lucide-react';
 import CountdownTimer from '../../components/ui/CountdownTimer';
 
@@ -54,23 +55,20 @@ const ProductCard = memo(({ product, language, onAddToCart, onWhatsApp, isAdded 
   const savings = oldPrice && oldPrice > displayPrice ? oldPrice - displayPrice : 0;
 
   const imageUrl = product.product_images?.[0]?.url;
+  const fallbackImages = (product.product_images || []).slice(1).map(img => img.url).filter(Boolean);
   const name     = language === 'fr' ? product.name_fr : product.name_en;
   const category = language === 'fr' ? product.categories?.name_fr : product.categories?.name_en;
-  const [imgError, setImgError] = useState(false);
 
   return (
     <div className="group bg-white/80 dark:bg-neutral-900/80 backdrop-blur-md rounded-[1.5rem] md:rounded-[3.5rem] p-2.5 md:p-4 border border-white/20 shadow-xl hover:shadow-dakora-green/10 transition-shadow duration-200 flex flex-col will-change-auto">
       <Link to={`/produit/${product.id}`}
         className="relative aspect-[4/5] rounded-[1.2rem] md:rounded-[2.8rem] overflow-hidden mb-3 md:mb-5 bg-gray-100 dark:bg-black/40 block">
-        {imageUrl && !imgError ? (
-          <img src={imageUrl} loading="lazy" decoding="async" onError={() => setImgError(true)}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-400" alt={name} />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-1 md:gap-2 bg-gradient-to-br from-gray-100 to-gray-200 dark:from-neutral-800 dark:to-neutral-700">
-            <span className="text-3xl md:text-5xl">📦</span>
-            <span className="text-[8px] md:text-[10px] font-bold text-gray-400 uppercase tracking-widest">Image indisponible</span>
-          </div>
-        )}
+        <ResponsiveImage
+          src={imageUrl}
+          fallbacks={fallbackImages}
+          alt={name}
+          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-400"
+        />
         {/* Badge promo OU badge produit */}
         {activePromoForVariant ? (
           <span className="absolute top-3 left-3 px-2 py-1 bg-red-500 text-white text-[8px] md:text-[9px] font-black uppercase rounded-full shadow-lg flex items-center gap-1 animate-pulse">
@@ -294,17 +292,12 @@ const Shop = () => {
   const { language } = useLanguage();
   const { addToCart }   = useCart();
   const { settings }    = useSettings();
-  const { products, categories, ready, fastRefresh } = useDataCache();
+  const { products, categories, ready, syncStatus } = useDataCache();
   const { getActivePromo } = usePromo();
   const [searchParams] = useSearchParams();
 
-  // Rafraîchissement automatique toutes les 2s pour la boutique
-  useEffect(() => {
-    const interval = setInterval(() => {
-      fastRefresh();
-    }, 2000);
-    return () => clearInterval(interval);
-  }, [fastRefresh]);
+  // Note: Le rafraîchissement automatique 2s est géré par DataCacheContext
+  // Aucun besoin de refresh manuel ici - les données sont mises à jour en temps réel
 
   const [addedId, setAddedId] = useState(null);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
