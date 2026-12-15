@@ -3,8 +3,10 @@ import { supabase } from '../../api/supabaseClient';
 import { useLanguage } from '../../context/LanguageContext';
 import { useDataCache } from '../../context/DataCacheContext';
 import { useSettings } from '../../context/SettingsContext';
-import { Plus, Pencil, Trash2, AlertCircle, Eye, EyeOff, LayoutGrid, List, Search, X, Share2, Link as LinkIcon, CheckCircle2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, AlertCircle, Eye, EyeOff, LayoutGrid, List, Search, X, Share2, Link as LinkIcon, CheckCircle2, Download, Upload } from 'lucide-react';
 import ProductForm from './ProductForm';
+import ExportImportModal from '../../components/admin/ExportImportModal';
+import { exportProducts, importProducts } from '../../utils/exportImportService';
 import { createNotification } from '../../utils/notify';
 
 // ─── PANNEAU PARTAGE PRODUIT ──────────────────────────────────────────────────
@@ -118,6 +120,10 @@ const Products = () => {
   const [editProduct, setEditProduct] = useState(null);
   const [shareProduct, setShareProduct] = useState(null);
 
+  // Export/Import
+  const [showExportImport, setShowExportImport] = useState(false);
+  const [selectedProducts, setSelectedProducts] = useState(new Set());
+
   // Filtres & vue
   const [viewMode, setViewMode] = useState(() => localStorage.getItem('admin_view') || 'grid');
   const [search, setSearch] = useState('');
@@ -192,6 +198,37 @@ const Products = () => {
 
   const hasFilters = filterCat !== 'all' || filterStatus !== 'all' || search.trim();
 
+  // Handlers export/import
+  const handleExport = async (selectedOnly) => {
+    const idsToExport = selectedOnly ? Array.from(selectedProducts) : null;
+    return await exportProducts(idsToExport);
+  };
+
+  const handleImport = async (file) => {
+    const results = await importProducts(file);
+    // Recharger les produits
+    fetchData();
+    return results;
+  };
+
+  const toggleProductSelection = (productId) => {
+    const newSelection = new Set(selectedProducts);
+    if (newSelection.has(productId)) {
+      newSelection.delete(productId);
+    } else {
+      newSelection.add(productId);
+    }
+    setSelectedProducts(newSelection);
+  };
+
+  const toggleAllSelection = () => {
+    if (selectedProducts.size === filtered.length) {
+      setSelectedProducts(new Set());
+    } else {
+      setSelectedProducts(new Set(filtered.map(p => p.id)));
+    }
+  };
+
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
 
@@ -203,14 +240,35 @@ const Products = () => {
           </h1>
           <p className="text-gray-500 font-medium mt-2">{t('prod_subtitle')}</p>
         </div>
-        <button onClick={() => { setEditProduct(null); setShowForm(true); }}
-          className="px-8 py-4 bg-dakora-green text-white rounded-[2rem] font-black uppercase tracking-widest text-xs shadow-2xl hover:bg-green-700 transition-all flex items-center gap-3 active:scale-95">
-          <Plus size={20}/> {t('prod_add')}
-        </button>
+        <div className="flex gap-3 flex-wrap">
+          <button onClick={() => setShowExportImport(true)}
+            className="px-6 py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-[2rem] font-black uppercase tracking-widest text-xs shadow-2xl transition-all flex items-center gap-2 active:scale-95">
+            <Download size={18}/> Export/Import
+          </button>
+          <button onClick={() => { setEditProduct(null); setShowForm(true); }}
+            className="px-8 py-4 bg-dakora-green text-white rounded-[2rem] font-black uppercase tracking-widest text-xs shadow-2xl hover:bg-green-700 transition-all flex items-center gap-3 active:scale-95">
+            <Plus size={20}/> {t('prod_add')}
+          </button>
+        </div>
       </div>
 
       {/* BARRE FILTRES */}
       <div className="bg-white/60 dark:bg-white/5 backdrop-blur-xl rounded-[2rem] border border-white/20 shadow p-4 flex flex-wrap items-center gap-3">
+        {/* Checkbox sélectionner tout */}
+        {filtered.length > 0 && (
+          <label className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer transition-all">
+            <input
+              type="checkbox"
+              checked={selectedProducts.size === filtered.length && filtered.length > 0}
+              onChange={toggleAllSelection}
+              className="w-4 h-4 cursor-pointer accent-dakora-green"
+            />
+            <span className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-widest">
+              {selectedProducts.size > 0 ? `${selectedProducts.size} sélectionnés` : 'Sélectionner tout'}
+            </span>
+          </label>
+        )}
+        
         {/* Recherche */}
         <div className="relative flex-grow min-w-[180px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/>
@@ -286,7 +344,17 @@ const Products = () => {
         <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-8">
           {filtered.map(prod => (
             <div key={prod.id}
-              className={`group relative bg-white/70 dark:bg-neutral-900/80 backdrop-blur-xl rounded-[2rem] md:rounded-[3rem] p-4 md:p-8 border border-white/20 shadow-xl transition-all duration-500 flex flex-col justify-between ${!prod.is_active ? 'opacity-60 grayscale-[0.4]' : ''}`}>
+              className={`group relative bg-white/70 dark:bg-neutral-900/80 backdrop-blur-xl rounded-[2rem] md:rounded-[3rem] p-4 md:p-8 border border-white/20 shadow-xl transition-all duration-500 flex flex-col justify-between ${!prod.is_active ? 'opacity-60 grayscale-[0.4]' : ''} ${selectedProducts.has(prod.id) ? 'ring-2 ring-dakora-green' : ''}`}>
+              {/* Checkbox */}
+              <label className="absolute top-4 left-4 md:top-6 md:left-6 z-10 flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={selectedProducts.has(prod.id)}
+                  onChange={() => toggleProductSelection(prod.id)}
+                  className="w-5 h-5 cursor-pointer accent-dakora-green rounded"
+                />
+              </label>
+              
               <div>
                 <div className="relative h-36 md:h-48 mb-4 md:mb-6 rounded-[1.5rem] md:rounded-[2rem] overflow-hidden bg-gray-100 dark:bg-black/40 border border-black/5 shadow-inner">
                   {prod.product_images?.[0]?.url ? (
@@ -419,6 +487,18 @@ const Products = () => {
           }}
         />
       )}
+
+      {/* EXPORT/IMPORT MODAL */}
+      <ExportImportModal
+        isOpen={showExportImport}
+        onClose={() => setShowExportImport(false)}
+        onExport={handleExport}
+        onImport={handleImport}
+        type="products"
+        selectedCount={selectedProducts.size}
+        totalCount={products.length}
+        itemName="produits"
+      />
     </div>
   );
 };

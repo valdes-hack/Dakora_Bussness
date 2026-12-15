@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../api/supabaseClient';
-import { Plus, Trash2, Folder, X, Edit2, LayoutGrid, List, Filter, X as FilterX } from 'lucide-react';
+import { Plus, Trash2, Folder, X, Edit2, LayoutGrid, List, Filter, X as FilterX, Download, Upload } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useDataCache } from '../../context/DataCacheContext';
 import { createNotification } from '../../utils/notify';
 import { rules, validate, isValid } from '../../utils/validation';
 import FieldInput from '../../components/ui/FieldInput';
+import ExportImportModal from '../../components/admin/ExportImportModal';
+import { exportCategories, importCategories } from '../../utils/exportImportService';
 
 // Schéma de validation pour une catégorie
 const catSchema = {
@@ -50,9 +52,13 @@ const Categories = () => {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [viewMode, setViewMode] = useState('grid'); // 'grid' ou 'list'
+  const [viewMode, setViewMode] = useState('grid');
   const [filterOpen, setFilterOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Export/Import
+  const [showExportImport, setShowExportImport] = useState(false);
+  const [selectedCategories, setSelectedCategories] = useState(new Set());
 
   const [form, setForm] = useState({ name_fr: '', name_en: '', slug: '', icon_url: '' });
   const [errors, setErrors] = useState(EMPTY_ERRORS);
@@ -189,6 +195,42 @@ const Categories = () => {
     }
   };
 
+  // Handlers export/import
+  const handleExport = async (selectedOnly) => {
+    const idsToExport = selectedOnly ? Array.from(selectedCategories) : null;
+    return await exportCategories(idsToExport);
+  };
+
+  const handleImport = async (file) => {
+    const results = await importCategories(file);
+    // Recharger les catégories
+    fetchCategories();
+    return results;
+  };
+
+  const toggleCategorySelection = (categoryId) => {
+    const newSelection = new Set(selectedCategories);
+    if (newSelection.has(categoryId)) {
+      newSelection.delete(categoryId);
+    } else {
+      newSelection.add(categoryId);
+    }
+    setSelectedCategories(newSelection);
+  };
+
+  const toggleAllSelection = () => {
+    const filtered = categories.filter(cat => 
+      !searchQuery || 
+      cat.name_fr.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (cat.name_en && cat.name_en.toLowerCase().includes(searchQuery.toLowerCase()))
+    );
+    if (selectedCategories.size === filtered.length) {
+      setSelectedCategories(new Set());
+    } else {
+      setSelectedCategories(new Set(filtered.map(c => c.id)));
+    }
+  };
+
   return (
     <div className="space-y-6 md:space-y-8 animate-in fade-in duration-500">
 
@@ -201,6 +243,11 @@ const Categories = () => {
           <p className="text-gray-500 font-medium text-xs md:text-sm">{t('cat_subtitle')}</p>
         </div>
         <div className="flex items-center gap-2">
+          <button onClick={() => setShowExportImport(true)}
+            className="p-2.5 md:p-3 rounded-xl md:rounded-2xl bg-blue-600 hover:bg-blue-700 text-white transition-all shadow-lg flex items-center gap-2 font-black uppercase tracking-widest text-[9px] md:text-[10px]">
+            <Download size={16}/>
+            Export/Import
+          </button>
           {/* Toggle filtre */}
           <button
             onClick={() => setFilterOpen(!filterOpen)}
@@ -340,6 +387,20 @@ const Categories = () => {
             </button>
           </div>
           <div className="space-y-4">
+            {/* Checkbox sélectionner tout */}
+            {categories.length > 0 && (
+              <label className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer transition-all">
+                <input
+                  type="checkbox"
+                  checked={selectedCategories.size > 0}
+                  onChange={toggleAllSelection}
+                  className="w-4 h-4 cursor-pointer accent-dakora-green"
+                />
+                <span className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-widest">
+                  {selectedCategories.size > 0 ? `${selectedCategories.size} sélectionnées` : 'Sélectionner tout'}
+                </span>
+              </label>
+            )}
             <div>
               <label className="block text-[10px] font-black uppercase tracking-widest text-gray-700 dark:text-gray-300 mb-2">
                 Rechercher
@@ -376,7 +437,17 @@ const Categories = () => {
           ).map(cat => (
             <div key={cat.id} className={`bg-white/60 dark:bg-white/5 backdrop-blur-md p-3 sm:p-4 md:p-6 rounded-[1.2rem] sm:rounded-[1.5rem] md:rounded-[2rem] border border-white/20 shadow-xl group hover:scale-[1.02] transition-all ${
               viewMode === 'grid' ? 'flex items-center justify-between' : 'flex items-center justify-between'
-            }`}>
+            } ${selectedCategories.has(cat.id) ? 'ring-2 ring-dakora-green' : ''}`}>
+              {/* Checkbox */}
+              <label className="flex items-center gap-2 cursor-pointer mr-2">
+                <input
+                  type="checkbox"
+                  checked={selectedCategories.has(cat.id)}
+                  onChange={() => toggleCategorySelection(cat.id)}
+                  className="w-4 h-4 cursor-pointer accent-dakora-green rounded"
+                />
+              </label>
+              
               <div className="flex items-center gap-2 sm:gap-3 md:gap-4 flex-1 min-w-0">
                 <div className="text-xl sm:text-2xl md:text-3xl p-1.5 sm:p-2 md:p-3 bg-gray-100 dark:bg-white/10 rounded-lg sm:rounded-xl md:rounded-2xl flex-shrink-0">
                   {cat.icon_url || <Folder className="text-dakora-green w-5 h-5 sm:w-6 sm:h-6 md:w-8 md:h-8"/>}
@@ -403,6 +474,18 @@ const Categories = () => {
           ))}
         </div>
       )}
+
+      {/* EXPORT/IMPORT MODAL */}
+      <ExportImportModal
+        isOpen={showExportImport}
+        onClose={() => setShowExportImport(false)}
+        onExport={handleExport}
+        onImport={handleImport}
+        type="categories"
+        selectedCount={selectedCategories.size}
+        totalCount={categories.length}
+        itemName="catégories"
+      />
     </div>
   );
 };
